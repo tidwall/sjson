@@ -473,3 +473,15 @@ func TestIssue100(t *testing.T) {
 		t.FailNow()
 	}
 }
+
+func TestIssueGJSON409(t *testing.T) {
+	var s string
+	s, _ = Delete(`"a[0]b"`, "0")
+	if s != `"a[0]b"` {
+		t.FailNow()
+	}
+	s, _ = Delete(`"[0"`, "0")
+	if s != `"[0"` {
+		t.FailNow()
+	}
+}
