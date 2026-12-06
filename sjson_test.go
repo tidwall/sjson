@@ -485,3 +485,20 @@ func TestIssueGJSON409(t *testing.T) {
 		t.FailNow()
 	}
 }
+
+func TestIssue101(t *testing.T) {
+	out, err := Set(`{"a":[{"b":[{"c":1}]}]}`, "a.#.b", 9)
+	if out != `{"a":[{"b":9}]}` || err != nil {
+		t.FailNow()
+	}
+	out, err = Set(`{"a":[{"b":[{"c":1}]}]}`, "a.#.b.#.c", 9)
+	// errNoChange
+	if out != `{"a":[{"b":[{"c":1}]}]}` || err != nil {
+		t.FailNow()
+	}
+	j := `{"object1":{"object2":[{"nested_object1":{"nested_object2":[{"nested2_object1":1},{"nested2_object1":1}]}}]}}`
+	out, err = Set(j, "object1.object2.#.nested_object1.nested_object2.#.nested2_object1", 2)
+	if out != j || err != nil {
+		t.FailNow()
+	}
+}
