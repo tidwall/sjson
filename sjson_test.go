@@ -5,12 +5,61 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/pretty"
 )
+
+// Tiny C-like assert with mini stack.
+func assert(cond bool) {
+	if !cond {
+		_, path, ln, _ := runtime.Caller(1)
+		data, _ := os.ReadFile(path)
+		buf := make([]byte, 1024*64)
+		var stack []string
+		var lfn string
+		var mst int
+		for i, line := range strings.Split(string(buf[:runtime.Stack(buf,
+			false)]), "\n") {
+			if i <= 2 || strings.Contains(line, "testing.") || line == "" ||
+				line[0] > ' ' {
+				if line != "" && line[0] > ' ' {
+					p := strings.Split(strings.Split(line, "(")[0], ".")
+					lfn = p[len(p)-1]
+				}
+				continue
+			}
+			line = strings.TrimSpace(line)
+			if s, err := filepath.Rel(filepath.Dir(path), line); err == nil {
+				line = s
+			}
+			line = strings.Split(line, " +0x")[0]
+			mst = max(len(line), mst)
+			stack = append(stack, line+"\t"+lfn)
+		}
+		for i := 0; i < len(stack); i++ {
+			parts := strings.Split(stack[i], "\t")
+			parts0 := strings.Split(parts[0], ":")
+			if i == 0 {
+				code := "(" + strings.SplitN(strings.TrimSpace(strings.Split(
+					string(data), "\n")[ln-1]), "(", 2)[1]
+				fmt.Fprintf(os.Stderr, "Assertion failed: %s,", code)
+			} else {
+				fmt.Fprintf(os.Stderr, "...")
+			}
+			fmt.Fprintf(os.Stderr, " function %s, file %s, line %s.\n",
+				parts[1], parts0[0], parts0[1],
+			)
+		}
+		os.Exit(6)
+	}
+}
 
 const (
 	setRaw    = 1
@@ -348,157 +397,83 @@ func TestIssue61(t *testing.T) {
 		}
 	}`
 	json1, _ := Set(json, "@context.@vocab", "newval")
-	if gjson.Get(json1, "@context.@vocab").String() != "newval" {
-		t.Fail()
-	}
+	assert(gjson.Get(json1, "@context.@vocab").String() == "newval")
 }
 
 func TestIssue97(t *testing.T) {
 	json, err := Set(`{"rate":0}`, "rate", math.NaN())
-	if err == nil {
-		t.FailNow()
-	}
-	if json != `{"rate":"NaN"}` {
-		t.FailNow()
-	}
+	assert(json == `{"rate":"NaN"}` && err != nil)
 	json, err = Set(`{"rate":0}`, "rate", math.Inf(-1))
-	if err == nil {
-		t.FailNow()
-	}
-	if json != `{"rate":"-Inf"}` {
-		t.FailNow()
-	}
+	assert(json == `{"rate":"-Inf"}` && err != nil)
 	json, err = Set(`{"rate":0}`, "rate", math.Inf(0))
-	if err == nil {
-		t.FailNow()
-	}
-	if json != `{"rate":"+Inf"}` {
-		t.FailNow()
-	}
+	assert(json == `{"rate":"+Inf"}` && err != nil)
 }
 
 func TestIssue77(t *testing.T) {
 	value, err := Delete(`{"":"1","1":"2"}`, "")
-	if value != `{"1":"2"}` || err != nil {
-		t.FailNow()
-	}
+	assert(value == `{"1":"2"}` && err == nil)
 }
 
 func TestIssue98(t *testing.T) {
 	// 2^64 wraps to 0 -> [4,2,3]? appends at a wrapped index, returns [1,2,3,4]
 	json, err := Set(`[1,2,3]`, "18446744073709551616", 4)
-	if json != "[1,2,3]" || err == nil {
-		t.FailNow()
-	}
-	if err.Error() != "cannot set array element for non-numeric key '18446744073709551616'" {
-		t.FailNow()
-	}
+	assert(json == "[1,2,3]" && err != nil)
+	assert(err.Error() == "cannot set array element for non-numeric key '18446744073709551616'")
 	json, err = Set(`[1,2,3]`, "100001", 4)
-	if err != nil {
-		t.FailNow()
-	}
+	assert(err == nil)
 	json, err = Set(`[1,2,3]`, "100003", 4)
-	if err != nil {
-		t.FailNow()
-	}
+	assert(err == nil)
 	json, err = Set(`[1,2,3]`, "100004", 4)
-	if json != "[1,2,3]" || err == nil {
-		t.FailNow()
-	}
-	if err.Error() != "cannot pad array for key '100004', has 3 elements, limit is 100000" {
-		t.FailNow()
-	}
-
+	assert(json == "[1,2,3]" && err != nil)
+	assert(err.Error() == "cannot pad array for key '100004', has 3 elements, limit is 100000")
 	json, err = Set("", "b.this.4", "5")
-	if json != `{"b":{"this":[null,null,null,null,"5"]}}` || err != nil {
-		t.FailNow()
-	}
+	assert(json == `{"b":{"this":[null,null,null,null,"5"]}}` && err == nil)
 	json, err = Set("", "b.this.100001", "5")
-	if json != "" || err == nil {
-		t.FailNow()
-	}
-	if err.Error() != "cannot pad array for key '100001', has 0 elements, limit is 100000" {
-		t.FailNow()
-	}
+	assert(json == "" && err != nil)
+	assert(err.Error() == "cannot pad array for key '100001', has 0 elements, limit is 100000")
 	json, err = Set("", "b.this.18446744073709551616", "5")
-	if json != `{"b":{"this":{"18446744073709551616":"5"}}}` {
-		t.FailNow()
-	}
-
-	// testRaw(t, setRaw,
-	// 	`{"b":{"this":[null,null,null,null,4]}}`,
-	// 	``,
-	// 	"b.this.4", `4`)
-
+	assert(json == `{"b":{"this":{"18446744073709551616":"5"}}}`)
 }
 
 func TestIssue99(t *testing.T) {
 	json, err := Delete(`{"#":200,"-1":true}`, "-1")
-	if json != `{"#":200}` || err != nil {
-		t.FailNow()
-	}
+	assert(json == `{"#":200}` && err == nil)
 }
 
 func TestIssue100(t *testing.T) {
 	out, err := Delete(`{"\"":[0,1]}`, `"`)
-	if out != `{}` || err != nil {
-		t.FailNow()
-	}
+	assert(out == `{}` && err == nil)
 	out, err = Delete(`{"\"":[0,1]}`, `".1`)
-	if out != `{"\"":[0]}` || err != nil {
-		t.FailNow()
-	}
+	assert(out == `{"\"":[0]}` && err == nil)
 	out, err = Delete(`[1,{"\"":[0,1]}]`, `1."`)
-	if out != `[1,{}]` || err != nil {
-		t.FailNow()
-	}
+	assert(out == `[1,{}]` && err == nil)
 	out, err = Delete(`[1,{"1\"":[0,1]}]`, `1.1"`)
-	if out != `[1,{}]` || err != nil {
-		t.FailNow()
-	}
+	assert(out == `[1,{}]` && err == nil)
 	out, err = Delete(`[1,{"\"1":[0,1]}]`, `1."1`)
-	if out != `[1,{}]` || err != nil {
-		t.FailNow()
-	}
+	assert(out == `[1,{}]` && err == nil)
 	out, err = Delete(`[1,{"\"1\"":[0,1]}]`, `1."1"`)
-	if out != `[1,{}]` || err != nil {
-		t.FailNow()
-	}
+	assert(out == `[1,{}]` && err == nil)
 	out, err = Delete(`[1,{"\\\"1\"":[0,1]}]`, `1.\\"1"`)
-	if out != `[1,{}]` || err != nil {
-		t.FailNow()
-	}
+	assert(out == `[1,{}]` && err == nil)
 	out, err = Delete(`[1,{"A\\\"1\"":[0,1]}]`, `1.A\\"1"`)
-	if out != `[1,{}]` || err != nil {
-		t.FailNow()
-	}
+	assert(out == `[1,{}]` && err == nil)
 }
 
 func TestIssueGJSON409(t *testing.T) {
 	var s string
 	s, _ = Delete(`"a[0]b"`, "0")
-	if s != `"a[0]b"` {
-		t.FailNow()
-	}
+	assert(s == `"a[0]b"`)
 	s, _ = Delete(`"[0"`, "0")
-	if s != `"[0"` {
-		t.FailNow()
-	}
+	assert(s == `"[0"`)
 }
 
 func TestIssue101(t *testing.T) {
 	out, err := Set(`{"a":[{"b":[{"c":1}]}]}`, "a.#.b", 9)
-	if out != `{"a":[{"b":9}]}` || err != nil {
-		t.FailNow()
-	}
+	assert(out == `{"a":[{"b":9}]}` && err == nil)
 	out, err = Set(`{"a":[{"b":[{"c":1}]}]}`, "a.#.b.#.c", 9)
 	// errNoChange
-	if out != `{"a":[{"b":[{"c":1}]}]}` || err != nil {
-		t.FailNow()
-	}
+	assert(out == `{"a":[{"b":[{"c":1}]}]}` && err == nil)
 	j := `{"object1":{"object2":[{"nested_object1":{"nested_object2":[{"nested2_object1":1},{"nested2_object1":1}]}}]}}`
 	out, err = Set(j, "object1.object2.#.nested_object1.nested_object2.#.nested2_object1", 2)
-	if out != j || err != nil {
-		t.FailNow()
-	}
+	assert(out == j && err == nil)
 }
