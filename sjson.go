@@ -553,8 +553,8 @@ type sliceHeader struct {
 	cap  int
 }
 
-func set(jstr, path, raw string,
-	stringify, del, optimistic, inplace bool) ([]byte, error) {
+func set(jstr, path, raw string, stringify, del, optimistic, inplace bool,
+) ([]byte, error) {
 	if !del && optimistic && isOptimisticPath(path) {
 		res := gjson.Get(jstr, path)
 		if res.Exists() && res.Index > 0 {
@@ -581,7 +581,6 @@ func set(jstr, path, raw string,
 					}
 					return jbytes[:sz], nil
 				}
-				return []byte(jstr), nil
 			}
 			buf := make([]byte, 0, sz)
 			buf = append(buf, jstr[:res.Index]...)

@@ -477,3 +477,11 @@ func TestIssue101(t *testing.T) {
 	out, err = Set(j, "object1.object2.#.nested_object1.nested_object2.#.nested2_object1", 2)
 	assert(out == j && err == nil)
 }
+
+func TestIssue102(t *testing.T) {
+	opts := Options{Optimistic: true, ReplaceInPlace: true}
+	out, err := SetBytesOptions([]byte(`{"name":"0123456789"}`), "name", "ab", &opts)
+	assert(string(out) == `{"name":"ab"}` && err == nil)
+	out, err = SetBytesOptions([]byte(`{"name":"0123456789"}`), "name", "a\nb", &opts)
+	assert(string(out) == `{"name":"a\nb"}` && err == nil)
+}
