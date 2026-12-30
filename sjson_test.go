@@ -485,3 +485,13 @@ func TestIssue102(t *testing.T) {
 	out, err = SetBytesOptions([]byte(`{"name":"0123456789"}`), "name", "a\nb", &opts)
 	assert(string(out) == `{"name":"a\nb"}` && err == nil)
 }
+
+func TestIssue103(t *testing.T) {
+	json, err := Set(``, ``, "hello")
+	assert(json == `{"":"hello"}` && err == nil)
+	json, err = Set(`{}`, `a..b`, 1)
+	assert(json == `{"a":{"":{"b":1}}}` && err == nil)
+	json, err = Set(`[1,2]`, ``, 9) // Actual: [1,2,9]
+	assert(json == `[1,2]` && err != nil)
+	assert(err.Error() == "cannot set array element for non-numeric key ''")
+}
